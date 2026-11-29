@@ -30,6 +30,37 @@ final class EnrollmentTest {
   catch(Api.Failure expected){check(expected.getMessage().contains("重复页"));}
   android.util.Log.i("DreamVaultTest","REGISTERED_MULTI_PAGE_AND_DUPLICATE_OK");
  }
+ static void testAllSearchNoKeyword()throws Exception{
+  class Catalog extends Api{
+   java.util.Map<String,String> lastArgs;
+   @Override synchronized JSONObject call(String path,java.util.Map<String,String> args,boolean ts)throws Exception{
+    check(path.equals("/v2/activity/activities"));
+    check(ts);
+    lastArgs=new java.util.HashMap<>(args);
+    JSONArray list=new JSONArray()
+     .put(MainActivity.obj("activityId","88","activityName","PPT 分享会","status","3","address","腾讯会议","joinstartdate","2026-11-28 12:00:00","joinenddate","2026-11-30 12:00:00","activityStartTime","2026-11-30 14:30:00","activityEndTime","2026-11-30 16:00:00"));
+    return MainActivity.obj("list",list,"haveMore",0);
+   }
+  }
+  Catalog api=new Catalog();
+  JSONObject page=api.all(1,"ppt");
+  check(api.lastArgs!=null&&"1".equals(api.lastArgs.get("page"))&&!api.lastArgs.containsKey("keyword"));
+  JSONObject item=page.getJSONArray("items").getJSONObject(0);
+  check("online".equals(item.getString("mode"))&&"线上".equals(item.getString("mode_label")));
+  check(item.getLong("start_at")==java.time.LocalDateTime.of(2026,11,30,14,30).atZone(java.time.ZoneId.of("Asia/Shanghai")).toInstant().toEpochMilli());
+  check(item.getLong("end_at")>item.getLong("start_at"));
+  check(item.getLong("signup_start_at")==java.time.LocalDateTime.of(2026,11,28,12,0).atZone(java.time.ZoneId.of("Asia/Shanghai")).toInstant().toEpochMilli());
+  check(item.getLong("signup_end_at")>item.getLong("signup_start_at"));
+  check("offline".equals(Api.activityMode(MainActivity.obj("address","图书馆报告厅"))));
+  check("online".equals(Api.activityMode(MainActivity.obj("isOnline",true))));
+  check("offline".equals(Api.activityMode(MainActivity.obj("isOnline",false))));
+  check("unknown".equals(Api.activityMode(MainActivity.obj("activityName","普通校园活动"))));
+  check(Api.activityStartTime(MainActivity.obj("activitytime","2026-11-30 09:00-11:00"))==java.time.LocalDateTime.of(2026,11,30,9,0).atZone(java.time.ZoneId.of("Asia/Shanghai")).toInstant().toEpochMilli());
+  check(Api.activityStartTime(MainActivity.obj("startdate","2026.11.30 9:05"))>0);
+  check(Api.activityStartTime(MainActivity.obj("startdateDate","2026年11月30日 19:00"))>0);
+  check(Api.activityStartTime(MainActivity.obj("activityStartTime","待定","startdate","2026-12-01"))>0);
+  android.util.Log.i("DreamVaultTest","CATALOG_SEARCH_MODE_ACTIVITY_TIME_OK");
+ }
  static void run(android.content.Context c)throws Exception{
   selfTest();
   Api api=new Api();
@@ -42,6 +73,7 @@ final class EnrollmentTest {
   check(api.normalize(MainActivity.obj("activityid",42,"statusCode",3)).getString("id").equals("42"));
   android.util.Log.i("DreamVaultTest","CATALOG_PHASES_OK");
   testRegisteredPages();
+  testAllSearchNoKeyword();
   check(Enrollment.state(new JSONObject()).getString("action").equals("unknown"));check(Enrollment.state(detail(0,false)).getString("action").equals("watch"));
   Fake f=new Fake();check(f.enroll("42",()->true).getString("state").equals("joined")&&f.posts==1&&f.details==2);
   f=new Fake();f.raw=detail(0,false);check(f.enroll("42",()->true).getString("state").equals("waiting")&&f.posts==0);

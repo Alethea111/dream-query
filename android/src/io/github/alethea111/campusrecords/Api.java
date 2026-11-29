@@ -68,15 +68,75 @@ public class Api {
  }
  JSONObject detail(String id)throws Exception{JSONObject data=call("/v2/activity/detail",fields("activityId",id),false);String detailScore=pick(data,"score","credit","creditScore");JSONObject r=personal.get(id);if(r!=null){Iterator<String> keys=r.keys();while(keys.hasNext()){String key=keys.next();Object v=r.opt(key);if(v!=null&&v!=JSONObject.NULL&&!v.toString().isEmpty())data.put(key,v);}}data.put("activityId",id);JSONObject n=normalize(data);if(!detailScore.isEmpty()){n.put("score",detailScore);n.put("score_label","活动详情分值");}return n;}
  private static final java.time.ZoneId ACTIVITY_ZONE=java.time.ZoneId.of("Asia/Shanghai");
+ private static final java.util.regex.Pattern FLEX_TIME=java.util.regex.Pattern.compile("^(\\d{4})[-/.年](\\d{1,2})[-/.月](\\d{1,2})日?(?:\\s*T?\\s*(\\d{1,2})[:：](\\d{1,2})(?:[:：](\\d{1,2}))?)?");
+ static final String[] START_TIME_KEYS={"activityStartTime","startdateDate","startdate","startTime","beginTime","activitytime"};
+ static final String[] END_TIME_KEYS={"activityEndTime","enddateDate","enddate","endTime","finishTime"};
+ static final String[] SIGNUP_START_KEYS={"joinstartdate","joinStartDate","joinstartdateDate","joinStartTime","signupStartTime","signStartTime","applyStartTime","enrollStartTime","registrationStartTime"};
+ static final String[] SIGNUP_END_KEYS={"joinenddate","joinEndDate","joinenddateDate","joinEndTime","signupEndTime","signEndTime","applyEndTime","enrollEndTime","registrationEndTime"};
+ static final String[] SIGNUP_RAW_KEYS={"joindate","joinDate","signupTime","signTime","registrationTime"};
+ private static final java.util.regex.Pattern ONLINE_TEXT=java.util.regex.Pattern.compile(".*(?:线上|网络|在线|云端|online|腾讯会议|钉钉|直播|qq群|微信群|网课|问卷星|学习通|雨课堂|易班|bilibili|b站|zoom|飞书|视频号|公众号|小红书|抖音|微博|网页|小程序|app内).*",java.util.regex.Pattern.CASE_INSENSITIVE);
+ private static final java.util.regex.Pattern OFFLINE_TEXT=java.util.regex.Pattern.compile(".*(?:线下|现场|实地|offline).*",java.util.regex.Pattern.CASE_INSENSITIVE);
+ private static final java.util.regex.Pattern ONLINE_TITLE=java.util.regex.Pattern.compile(".*(?:线上|云端|网课|腾讯会议|直播).*",java.util.regex.Pattern.CASE_INSENSITIVE);
  static long activityTime(JSONObject row,String... keys){
   String raw=pick(row,keys).trim();
+  if(raw.isEmpty())return 0;
   if(raw.matches("[0-9]{10}|[0-9]{13}"))
    return raw.length()==13?Long.parseLong(raw):Long.parseLong(raw)*1000;
   String iso=raw.replace(' ','T').replace('/','-');
   try{return java.time.Instant.parse(iso).toEpochMilli();}
   catch(java.time.format.DateTimeParseException ignored){}
   try{return java.time.LocalDateTime.parse(iso).atZone(ACTIVITY_ZONE).toInstant().toEpochMilli();}
-  catch(java.time.format.DateTimeParseException ignored){return 0;}
+  catch(java.time.format.DateTimeParseException ignored){}
+  java.util.regex.Matcher m=FLEX_TIME.matcher(raw);
+  if(m.lookingAt()){
+   try{
+    int y=Integer.parseInt(m.group(1)),mo=Integer.parseInt(m.group(2)),d=Integer.parseInt(m.group(3));
+    int h=m.group(4)==null?0:Integer.parseInt(m.group(4)),mi=m.group(5)==null?0:Integer.parseInt(m.group(5)),s=m.group(6)==null?0:Integer.parseInt(m.group(6));
+    return java.time.LocalDateTime.of(y,mo,d,h,mi,s).atZone(ACTIVITY_ZONE).toInstant().toEpochMilli();
+   }catch(Exception ignored){}
+  }
+  return 0;
+ }
+ static String activityMode(JSONObject row){
+  String onlineFlag=pick(row,"isOnline","onlineFlag","online").trim().toLowerCase(Locale.ROOT);
+  if(onlineFlag.equals("1")||onlineFlag.equals("true"))return "online";
+  if(onlineFlag.equals("0")||onlineFlag.equals("false"))return "offline";
+  String offlineFlag=pick(row,"isOffline","offlineFlag").trim().toLowerCase(Locale.ROOT);
+  if(offlineFlag.equals("1")||offlineFlag.equals("true"))return "offline";
+  if(offlineFlag.equals("0")||offlineFlag.equals("false"))return "online";
+  String modeText=pick(row,"onlineTypeName","activityModeName","modeName","activityFormName","activityForm","activityTypeName","addressTypeName","activityMode","onlineType","joinWayDesc").trim();
+  if(!modeText.isEmpty()){
+   if(ONLINE_TEXT.matcher(modeText).matches())return "online";
+   if(OFFLINE_TEXT.matcher(modeText).matches())return "offline";
+  }
+  String place=pick(row,"address","place","location","venue").trim();
+  if(!place.isEmpty()&&!place.equals("地点见详情")&&!place.equals("待定")&&!place.equals("无")&&!place.equals("—")&&!place.equals("-")){
+   if(ONLINE_TEXT.matcher(place).matches())return "online";
+   if(OFFLINE_TEXT.matcher(place).matches())return "offline";
+   return "offline";
+  }
+  String title=pick(row,"activityName","name","title").trim();
+  if(!title.isEmpty()){
+   if(ONLINE_TITLE.matcher(title).matches())return "online";
+   if(title.contains("线下"))return "offline";
+  }
+  return "unknown";
+ }
+ static long activityStartTime(JSONObject row){
+  for(String key:START_TIME_KEYS){long t=activityTime(row,key);if(t>0)return t;}
+  return 0;
+ }
+ static long activityEndTime(JSONObject row){
+  for(String key:END_TIME_KEYS){long t=activityTime(row,key);if(t>0)return t;}
+  return 0;
+ }
+ static long activitySignupStart(JSONObject row){
+  for(String key:SIGNUP_START_KEYS){long t=activityTime(row,key);if(t>0)return t;}
+  return 0;
+ }
+ static long activitySignupEnd(JSONObject row){
+  for(String key:SIGNUP_END_KEYS){long t=activityTime(row,key);if(t>0)return t;}
+  return 0;
  }
  static String activityPhase(JSONObject row,long now){
   String code=pick(row,"status","activityStatus","state","statusCode").trim();
@@ -115,7 +175,7 @@ public class Api {
     default:if(status.isEmpty())status="状态待确认";
    }
   }
-  String score=pick(r,"score","credit","creditScore");String name=pick(r,"activityName","name","title"),place=pick(r,"address","place"),cat=pick(r,"catalog2name","categoryName");JSONObject item=MainActivity.obj("id",pick(r,"activityId","aid","id","activityid","actId"),"name",name.isEmpty()?"未命名活动":name,"state",state,"status",status,"time",pick(r,"activitytime","activityStartTime","startdateDate","startdate"),"place",place.isEmpty()?"地点见详情":place,"category",cat.isEmpty()?"校园活动":cat,"organizer",pick(r,"schoolname","organizer","createUnitName"),"score",score.isEmpty()?"—":score,"score_label","接口分值（含义待核实）","award",MainActivity.obj("state","unknown","label","待确认","evidence",new JSONArray(),"note","个人实得分以到账明细为准。"));JSONObject e=Enrollment.state(r);java.util.Iterator<String> it=e.keys();while(it.hasNext()){String k=it.next();if(k.equals("id"))continue;try{item.put(k,e.get(k));}catch(Exception ignored){}}return item;}
+  String score=pick(r,"score","credit","creditScore");String name=pick(r,"activityName","name","title"),place=pick(r,"address","place","location","venue"),cat=pick(r,"catalog2name","categoryName");String mode=activityMode(r);String modeLabel=mode.equals("online")?"线上":mode.equals("offline")?"线下":"";long startAt=activityStartTime(r),endAt=activityEndTime(r),signupStartAt=activitySignupStart(r),signupEndAt=activitySignupEnd(r);String signupTime=pick(r,SIGNUP_RAW_KEYS);JSONObject item=MainActivity.obj("id",pick(r,"activityId","aid","id","activityid","actId"),"name",name.isEmpty()?"未命名活动":name,"state",state,"status",status,"time",pick(r,"activitytime","activityStartTime","startdateDate","startdate"),"place",place.isEmpty()?"地点见详情":place,"mode",mode,"mode_label",modeLabel,"start_at",startAt,"end_at",endAt,"signup_start_at",signupStartAt,"signup_end_at",signupEndAt,"signup_time",signupTime,"category",cat.isEmpty()?"校园活动":cat,"organizer",pick(r,"schoolname","organizer","createUnitName"),"score",score.isEmpty()?"—":score,"score_label","接口分值（含义待核实）","award",MainActivity.obj("state","unknown","label","待确认","evidence",new JSONArray(),"note","个人实得分以到账明细为准。"));JSONObject e=Enrollment.state(r);java.util.Iterator<String> it=e.keys();while(it.hasNext()){String k=it.next();if(k.equals("id"))continue;try{item.put(k,e.get(k));}catch(Exception ignored){}}return item;}
  JSONObject credits(Progress progress)throws Exception{
   progress.update("正在读取积分账户…");JSONArray accounts=call("/v3/user/mine_homepage",fields("page","1"),true).optJSONArray("accountList");JSONObject account=null;if(accounts!=null)for(int i=0;i<accounts.length();i++)if(accounts.getJSONObject(i).optString("accountTypeSchoolName").equals("积分")){account=accounts.getJSONObject(i);break;}if(account==null)throw new Failure("未找到名称为“积分”的账户，请核对学校账户名称。",false);String aid=pick(account,"accountId","id");if(aid.isEmpty())throw new Failure("账户未返回编号。",false);
   progress.update("正在读取积分分类…");JSONObject summary=call("/v3/user/account/summary",fields("accountId",aid),false);JSONArray source=summary.optJSONArray("qualityList"),categories=new JSONArray();if(source==null)throw new Failure("积分分类格式发生变化。",false);for(int i=0;i<source.length();i++){JSONObject x=source.getJSONObject(i);categories.put(MainActivity.obj("id",x.optString("tradeTypeId"),"name",x.optString("tradeTypeName"),"value",x.optString("number")));}
@@ -129,7 +189,8 @@ public class Api {
   return MainActivity.obj("receipts",receipts,"categories",categories,"total",total,"net",net.toPlainString(),"at",System.currentTimeMillis()/1000.0,"complete",complete,"source","到梦空间个人到账明细","coverage_note",complete?"":"明细合计与余额尚未核对一致，保留已查记录。");
  }
  JSONObject all(int page,String keyword)throws Exception{
-  JSONObject data=call("/v2/activity/activities",keyword.isEmpty()?fields("page",String.valueOf(page)):fields("page",String.valueOf(page),"keyword",keyword),true);
+  // /v2/activity/activities only accepts `page`; sending `keyword` triggers error 11002.
+  JSONObject data=call("/v2/activity/activities",fields("page",String.valueOf(page)),true);
   JSONArray rows=data.optJSONArray("list");
   if(rows==null)rows=data.optJSONArray("rows");
   if(rows==null)throw new Failure("活动列表格式发生变化。",false);

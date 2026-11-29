@@ -61,7 +61,7 @@ public class MainActivity extends Activity {
   if(route.equals("/api/credits"))return credits;
   if(route.equals("/api/credits/refresh")){if(credits.optString("status").equals("running"))return obj("ok",true);int ticket=generation;Api current=api;JSONObject old=credits.optJSONObject("result");credits=obj("status","running","message","正在读取个人到账明细…","result",old);worker.execute(()->{try{JSONObject result=current.credits(message->{if(ticket==generation)credits=obj("status","running","message",message,"result",old);});if(ticket==generation){credits=obj("status","complete","message","到账明细读取完成","result",result);cache.put("credits",credits);}}catch(Exception e){if(ticket==generation)credits=obj("status","error","message",e instanceof Api.Failure?e.getMessage():"到账明细读取失败，请重试。","result",old);}});return obj("ok",true);}
   if(route.equals("/api/points")){JSONObject result=obj("accounts",api.points(),"at",System.currentTimeMillis()/1000.0);cache.put("points",result);return result;}
-  if(route.equals("/api/activities")&&"0".equals(uri.getQueryParameter("mine")))return api.all(Integer.parseInt(uri.getQueryParameter("page")),uri.getQueryParameter("keyword")==null?"":uri.getQueryParameter("keyword"));
+  if(route.equals("/api/activities")&&"0".equals(uri.getQueryParameter("mine"))){int page=1;try{page=Math.max(1,Integer.parseInt(uri.getQueryParameter("page")));}catch(Exception ignored){}return api.all(page,"");}
   if(route.equals("/api/registered")){
    JSONObject result=api.registeredActivities();
    cache.put("mine",result);
